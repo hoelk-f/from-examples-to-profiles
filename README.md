@@ -1,8 +1,42 @@
 # From Examples to Profiles
 
-Code, data and literature evidence for the behavioral evaluation of PBE programs. The main comparison contains 168 tasks, 3,410 holdout inputs and 5,143 targeted inputs. It covers five classical systems and four LLM conditions with five repetitions each.
+Evaluate fixed programs against explicit expectations and group the outcomes into behavioral profiles. The repository includes the field-extraction task family and the [submitted ICDE study (v1.0.0)](https://github.com/hoelk-f/from-examples-to-profiles/tree/v1.0.0).
+
+## Evaluate your own program
+
+With Python 3.12, run the example from the checkout using only the standard library:
+
+```bash
+PYTHONPATH=src python3 -m pbe.field_cli examples/field_extraction/task.json \
+  examples/field_extraction/candidate.py --output runs/sensor-profile.json
+```
+
+To try your own task, copy the two [example files](examples/field_extraction/). In the JSON, give the task an ID, specify the field selector and supply two distinct input/output demonstrations. For example, `[["token", "|", 1]]` selects the second pipe-delimited field, so `sensor|B17|ok` yields `B17`. In the Python file, provide a trusted local function `transform(text) -> str`, or pass a different name with `--function`. After editable installation, `evaluate-task` also runs this command. Choose a new output file for each candidate.
+
+The task family checks the demonstrations against the selector, then generates variations and expectations. The example has 34 new inputs and two base inputs. Its candidate passes all 64 distinct exact and relational checks in 17 cells. The JSON profile links each cell to its checks, inputs and observed outputs. The applicability records show which variations were planned or skipped and why. A check can appear in several cells and counts once within each cell.
+
+### Use the evaluation core with another task family
+
+[`pbe_eval`](src/pbe_eval/) takes a `Plan` containing inputs, checks and cell memberships. Each check supplies a predicate on the candidate's output and, for a relation, its output on a designated base input. Use `evaluate(plan, function)` to call a candidate or `assess(plan, observations)` to score recorded outputs. For example, a numeric family can check that doubling the input doubles the output:
+
+```python
+from pbe_eval import Cell, Check, Plan, evaluate
+
+cell = Cell("Value", "scaling", "Double input", "Equivariance")
+plan = Plan(
+    inputs={"base": 3, "double": 6},
+    checks={"scale": Check("double", lambda value, base: value == 2 * base, base_id="base")},
+    cells={cell: ["scale"]},
+)
+profile = evaluate(plan, lambda value: value * 10)
+assert profile.cells[cell].accuracy == 1.0
+```
+
+The core evaluates each input ID once per candidate. Candidate exceptions fail the affected checks. Missing observations are pending and infrastructure failures can be marked unresolved. Cell accuracy is available when all its checks have a verdict. The [field family](src/pbe/field_extraction.py) supplies the built-in selectors and test generator. The [ICDE study](src/pbe_artifact/) supplies the cohort, systems, random comparisons and statistical analyses.
 
 ## Reproduce the reported results
+
+The ICDE comparison contains 168 tasks, 3,410 holdout inputs and 5,143 targeted inputs. It covers five classical systems and four LLM conditions with five repetitions each.
 
 Use Python 3.12 on Linux. Run from this checkout and install it in editable mode.
 
@@ -113,7 +147,7 @@ To request fresh model answers, copy `experiments/providers.json`, configure an 
 
 ## Contents
 
-`data/` contains task contracts, source provenance, fixed splits, test inputs, grammars, prompts and program files. `records/` contains compressed observations and program indexes. `reference/` holds numerical checks, not inputs to the metric calculations. `src/pbe/` implements test generation, two reference selectors, scoring and isolated runtime adapters. `src/pbe_artifact/` provides the reproduction commands. Runtime pins and upstream provenance are in `runtimes/`. The literature protocol and evidence are in [literature/README.md](literature/README.md).
+`data/` contains task contracts, source provenance, fixed splits, test inputs, grammars, prompts and program files. `records/` contains compressed observations and program indexes. `reference/` holds the numerical checks. The shared evaluator lives in `src/pbe_eval/`. `src/pbe/` contains the field generator, reference selectors and original execution tools. `src/pbe_artifact/` provides the ICDE reproduction commands. Runtime pins and upstream provenance are in `runtimes/`. The literature protocol and evidence are in [literature/README.md](literature/README.md).
 
 The source-selection audit is in `data/provenance/curation.json`. It records three exclusions from 285 tasks and two subsequent merges, yielding 280 tasks. Initial eligibility and holdout screening retained 184 tasks. `records/main_missing.json` explains the later exclusions that leave the common 168-task set. Earlier historical task IDs are mapped to the current IDs. Contracts and literature judgments are supplied as recorded decisions, not inferred automatically from demonstrations.
 

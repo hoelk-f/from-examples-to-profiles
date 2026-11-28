@@ -1,21 +1,27 @@
 import json
 
-def score(assertion, variant, base=None):
-    if variant['status'] != 'returned' or not isinstance(variant['actual'], str):
+def matches(assertion, actual, base_actual):
+    if not isinstance(actual, str):
         return False
     kind = assertion['expectation']
     if kind == 'Exact Output':
-        return variant['actual'] == assertion['expected_output']
-    if base is None or base['status'] != 'returned' or (not isinstance(base['actual'], str)):
+        return actual == assertion['expected_output']
+    if not isinstance(base_actual, str):
         return False
     if kind == 'Invariance':
-        return variant['actual'] == base['actual']
+        return actual == base_actual
     assert kind == 'Equivariance' and assertion['operation'] == 'replace_slice'
     start, end = (assertion['start'], assertion['end'])
-    if not 0 <= start <= end <= len(base['actual']):
+    if not 0 <= start <= end <= len(base_actual):
         return False
-    expected = base['actual'][:start] + assertion['replacement'] + base['actual'][end:]
-    return variant['actual'] == expected
+    expected = base_actual[:start] + assertion['replacement'] + base_actual[end:]
+    return actual == expected
+
+def score(assertion, variant, base=None):
+    if variant['status'] != 'returned':
+        return False
+    base_actual = base['actual'] if base is not None and base['status'] == 'returned' else None
+    return matches(assertion, variant['actual'], base_actual)
 
 def assertion_key(obligation, assertion):
     if assertion['expectation'] == 'Exact Output':

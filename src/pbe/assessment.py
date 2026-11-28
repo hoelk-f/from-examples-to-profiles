@@ -1,8 +1,10 @@
 """Join fixed obligations with observations, including unfinished evaluations."""
 from collections import Counter, defaultdict
 import json
+from pbe_eval import Observation, verdict as check_verdict
+from .field_extraction import field_check
 from .io import cases, digest, tasks_for, write
-from .scoring import assertion_key, cells, score
+from .scoring import assertion_key, cells
 
 
 EXECUTED = {'returned', 'execution_error', 'non_string_output', 'execution_timeout', 'execution_process_error'}
@@ -58,18 +60,20 @@ def validate_status(row):
         raise ValueError('Unknown observation status: ' + row['status'])
 
 
+def observation(row):
+    if row is None:
+        return None
+    validate_status(row)
+    if row['status'] == 'returned':
+        return Observation('returned', row['actual'])
+    return Observation('unresolved' if row['status'] in INFRASTRUCTURE else 'error', error=row['status'])
+
+
 def verdict(assertion, variant, base, missing):
     if variant is None:
         return missing, None
-    if variant['status'] in INFRASTRUCTURE:
-        return 'unresolved', None
-    if assertion['expectation'] != 'Exact Output':
-        if base is None:
-            return 'pending', None
-        if base['status'] in INFRASTRUCTURE:
-            return 'unresolved', None
-    passed = score(assertion, variant, base)
-    return ('passed' if passed else 'failed'), passed
+    state = check_verdict(field_check('variant', assertion), observation(variant), observation(base))
+    return state, (state == 'passed' if state in FINISHED else None)
 
 
 def counts(states):

@@ -4,7 +4,9 @@ from itertools import combinations, product
 from statistics import mean, stdev
 import math
 
-from pbe.scoring import assertion_key, cells, score
+from pbe.assessment import observation
+from pbe.field_extraction import profile_plan
+from pbe_eval import assess
 from .common import ROOT, ORDER, OPS, read, rows, write, table, task, cases, passed, observations
 from .programs import index, is_new, design
 
@@ -26,6 +28,15 @@ def main_results(out, source=None):
         excluded_from_published_comparison=sorted(set(study_cohort)-set(cohort)),
         scope='Published comparison tasks with an eligible program in every condition and repetition.'))
     tasks = {tid: task(tid) for tid in cohort}
+    plans = {tid: profile_plan(t['behavioral']) for tid, t in tasks.items()}
+    inputs = {tid: cases('main', tid) for tid in cohort}
+    operator_cases = {}
+    for tid, t in tasks.items():
+        by_operator = defaultdict(set)
+        for obligation in t['behavioral']['obligations']:
+            if obligation['status'] == 'planned':
+                by_operator[obligation['operator_id']].add(obligation['case_id'])
+        operator_cases[tid] = by_operator
     obs = observations('main', source)
     metrics, profiles, operators, failed = {}, {}, {}, {}
     main_rows, profile_rows = [], []
@@ -36,15 +47,15 @@ def main_results(out, source=None):
             continue
         key = c, r, tid
         records[key] = p
-        verdicts, base_rows = {}, {}
-        for x in cases('main', tid):
+        verdicts, profile_observations = {}, {}
+        for x in inputs[tid]:
             raw = obs[pid, x['suite'], x['case_id']]
             value = passed(raw, x['expected'])
             verdicts[x['suite'], x['case_id']] = value
-            if x['suite'] == 'training':
-                if not value:
-                    raise ValueError('A recorded program fails its demonstrations.')
-                base_rows[x['case_id']] = dict(raw, expected=x['expected'])
+            if x['suite'] == 'training' and not value:
+                raise ValueError('A recorded program fails its demonstrations.')
+            if x['suite'] in ('training', 'behavioral'):
+                profile_observations[x['case_id']] = observation(raw)
         for suite in ['heldout', 'behavioral']:
             values = [v for (s, _), v in verdicts.items() if s == suite]
             metrics[*key, suite] = Fraction(sum(values), len(values))
@@ -52,21 +63,13 @@ def main_results(out, source=None):
         main_rows.append(dict(condition=c, program_repeat=r, task_id=tid,
             holdout_accuracy=float(h), behavioral_accuracy=float(b),
             holdout_fully_passed=h == 1, targeted_failed=b < 1))
-        buckets, ops = defaultdict(dict), defaultdict(set)
-        for ob in tasks[tid]['behavioral']['obligations']:
-            if ob['status'] != 'planned':
-                continue
-            cid = ob['case_id']
-            ops[ob['operator_id']].add(cid)
-            for assertion in ob['assertions']:
-                verdict = score(assertion, obs[pid, 'behavioral', cid], base_rows.get(assertion.get('base_id')))
-                for cell in cells(ob, assertion):
-                    akey = assertion_key(ob, assertion)
-                    if akey in buckets[cell] and buckets[cell][akey] != verdict:
-                        raise ValueError('Conflicting duplicate assertion.')
-                    buckets[cell][akey] = verdict
-        profiles[key] = {cell: (sum(v.values()), len(v)) for cell, v in buckets.items()}
-        operators[key] = {op: Fraction(sum(verdicts['behavioral', cid] for cid in ids), len(ids)) for op, ids in ops.items()}
+        profile = assess(plans[tid], profile_observations)
+        if any(result.pending or result.unresolved for result in profile.cells.values()):
+            raise ValueError(f'Incomplete profile observations for {pid}.')
+        profiles[key] = {cell: (result.passed, result.passed + result.failed)
+                         for cell, result in profile.cells.items()}
+        operators[key] = {op: Fraction(sum(verdicts['behavioral', cid] for cid in ids), len(ids))
+                          for op, ids in operator_cases[tid].items()}
         failed[key] = {cid for (s, cid), value in verdicts.items() if s == 'behavioral' and not value}
         for cell, (n, total) in profiles[key].items():
             profile_rows.append(dict(condition=c, repeat=r, task_id=tid, dimension=cell[0],
