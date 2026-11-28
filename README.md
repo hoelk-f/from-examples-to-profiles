@@ -1,6 +1,8 @@
 # From Examples to Profiles
 
-Evaluate fixed programs against explicit expectations and group the outcomes into behavioral profiles. The repository includes the field-extraction task family and the [submitted ICDE study (v1.0.0)](https://github.com/hoelk-f/from-examples-to-profiles/tree/v1.0.0).
+Evaluate fixed programs against explicit expectations and group the outcomes into behavioral profiles. The repository includes the field-extraction task family and the ICDE replication study.
+
+**ICDE 2027 submission.** The submitted artifact is available at [tag v1.0.0](https://github.com/hoelk-f/from-examples-to-profiles/tree/v1.0.0), which points to the original [icde-2027 commit (680616dd)](https://github.com/hoelk-f/from-examples-to-profiles/commit/680616dd702fc5663bb513236439c8d36819feb8).
 
 ## Evaluate your own program
 
